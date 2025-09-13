@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react'
 import { User, Session } from '@supabase/supabase-js'
 import { supabase } from '../lib/supabase'
+import { db } from '../lib/database'
 import { toast } from 'react-hot-toast'
 
 interface Profile {
@@ -66,15 +67,52 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [])
 
   const createMockProfile = async (user: User) => {
-    // Create a mock profile from user data
-    const mockProfile: Profile = {
-      id: user.id,
-      email: user.email || '',
-      full_name: user.user_metadata?.full_name || user.user_metadata?.name || 'Test User',
-      avatar_url: user.user_metadata?.avatar_url || user.user_metadata?.picture || '',
-      role: 'tester'
+    try {
+      // Try to get existing profile from database
+      const { data: existingProfile } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('id', user.id)
+        .single()
+
+      if (existingProfile) {
+        setProfile(existingProfile)
+      } else {
+        // Create a new profile
+        const newProfile = {
+          id: user.id,
+          email: user.email || '',
+          full_name: user.user_metadata?.full_name || user.user_metadata?.name || 'Test User',
+          avatar_url: user.user_metadata?.avatar_url || user.user_metadata?.picture || '',
+          role: 'tester' as const
+        }
+
+        const { data: createdProfile, error } = await supabase
+          .from('profiles')
+          .insert(newProfile)
+          .select()
+          .single()
+
+        if (error) {
+          console.error('Error creating profile:', error)
+          // Fallback to mock profile
+          setProfile(newProfile)
+        } else {
+          setProfile(createdProfile)
+        }
+      }
+    } catch (error) {
+      console.error('Error handling profile:', error)
+      // Fallback to mock profile
+      const mockProfile: Profile = {
+        id: user.id,
+        email: user.email || '',
+        full_name: user.user_metadata?.full_name || user.user_metadata?.name || 'Test User',
+        avatar_url: user.user_metadata?.avatar_url || user.user_metadata?.picture || '',
+        role: 'tester'
+      }
+      setProfile(mockProfile)
     }
-    setProfile(mockProfile)
   }
 
   const signInWithGoogle = async () => {

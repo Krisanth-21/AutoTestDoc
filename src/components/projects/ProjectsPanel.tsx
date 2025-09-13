@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { mockData } from '../../lib/supabase'
+import { db, Project } from '../../lib/database'
 import { useAuth } from '../../contexts/AuthContext'
 import { Button } from '../ui/Button'
 import { TestCaseGenerator } from './TestCaseGenerator'
@@ -22,17 +22,6 @@ import {
 } from 'lucide-react'
 import { formatDate } from '../../lib/utils'
 import { toast } from 'react-hot-toast'
-
-interface Project {
-  id: string
-  name: string
-  url: string
-  description: string
-  status: 'active' | 'completed' | 'archived'
-  created_at: string
-  test_count?: number
-  last_run?: string
-}
 
 export const ProjectsPanel: React.FC = () => {
   const { user } = useAuth()
@@ -59,9 +48,8 @@ export const ProjectsPanel: React.FC = () => {
 
   const loadProjects = async () => {
     try {
-      // Simulate loading delay
-      await new Promise(resolve => setTimeout(resolve, 500))
-      setProjects(mockData.projects)
+      const projectsData = await db.getProjects()
+      setProjects(projectsData)
     } catch (error) {
       console.error('Error loading projects:', error)
       toast.error('Failed to load projects')
@@ -92,18 +80,13 @@ export const ProjectsPanel: React.FC = () => {
     if (!user) return
 
     try {
-      const newProjectData: Project = {
-        id: Date.now().toString(),
+      const createdProject = await db.createProject({
         name: newProject.name,
         url: newProject.url,
-        description: newProject.description,
-        status: 'active',
-        created_at: new Date().toISOString(),
-        test_count: 0,
-        last_run: undefined
-      }
+        description: newProject.description
+      })
 
-      setProjects(prev => [newProjectData, ...prev])
+      setProjects(prev => [createdProject, ...prev])
       setNewProject({ name: '', url: '', description: '' })
       setShowCreateModal(false)
       toast.success('Project created successfully!')
@@ -113,9 +96,15 @@ export const ProjectsPanel: React.FC = () => {
     }
   }
 
-  const deleteProject = (projectId: string) => {
-    setProjects(prev => prev.filter(p => p.id !== projectId))
-    toast.success('Project deleted successfully!')
+  const deleteProject = async (projectId: string) => {
+    try {
+      await db.deleteProject(projectId)
+      setProjects(prev => prev.filter(p => p.id !== projectId))
+      toast.success('Project deleted successfully!')
+    } catch (error) {
+      console.error('Error deleting project:', error)
+      toast.error('Failed to delete project')
+    }
   }
 
   const getStatusColor = (status: string) => {

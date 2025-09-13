@@ -1,8 +1,7 @@
 import React, { useState } from 'react'
 import { motion } from 'framer-motion'
 import { Button } from '../ui/Button'
-import { geminiTestGenerator } from '../../lib/gemini'
-import { supabase } from '../../lib/supabase'
+import { db, TestCase as DBTestCase } from '../../lib/database'
 import { 
   Play, 
   Pause, 
@@ -15,21 +14,9 @@ import {
 } from 'lucide-react'
 import { toast } from 'react-hot-toast'
 
-interface TestCase {
-  id: string
-  test_id: string
-  title: string
-  description: string
-  steps: string[]
-  expected_result: string
-  status: 'pending' | 'running' | 'passed' | 'failed' | 'skipped'
-  execution_time?: number
-  actual_result?: string
-}
-
 interface TestExecutorProps {
   projectId: string
-  testCases: TestCase[]
+  testCases: DBTestCase[]
   onTestComplete: (testId: string, result: any) => void
 }
 
@@ -49,16 +36,13 @@ export const TestExecutor: React.FC<TestExecutorProps> = ({
     running: 0
   })
 
-  const executeTest = async (testCase: TestCase): Promise<any> => {
+  const executeTest = async (testCase: DBTestCase): Promise<any> => {
     // Simulate test execution with AI analysis
     const startTime = Date.now()
     
     try {
-      // Update test status to running
-      await supabase
-        .from('test_cases')
-        .update({ status: 'running' })
-        .eq('id', testCase.id)
+      // Update test case status to running
+      await db.updateTestCase(testCase.id, { status: 'running' })
 
       // Simulate different test execution scenarios
       const executionTime = Math.random() * 3000 + 1000 // 1-4 seconds
@@ -77,15 +61,12 @@ export const TestExecutor: React.FC<TestExecutorProps> = ({
         timestamp: new Date().toISOString()
       }
 
-      // Update test case in database
-      await supabase
-        .from('test_cases')
-        .update({
-          status: result.status,
-          execution_time: result.execution_time,
-          actual_result: result.actual_result
-        })
-        .eq('id', testCase.id)
+      // Update test case with results
+      await db.updateTestCase(testCase.id, {
+        status: result.status as any,
+        execution_time: result.execution_time,
+        actual_result: result.actual_result
+      })
 
       return result
     } catch (error) {
@@ -116,6 +97,12 @@ export const TestExecutor: React.FC<TestExecutorProps> = ({
     setExecutionResults({})
     setCurrentTestIndex(0)
 
+    // Create a test run record
+    const testRun = await db.createTestRun({
+      project_id: projectId,
+      name: `Test Run - ${new Date().toLocaleString()}`
+    })
+
     const results: Record<string, any> = {}
     let passed = 0, failed = 0, skipped = 0
 
@@ -126,6 +113,16 @@ export const TestExecutor: React.FC<TestExecutorProps> = ({
       try {
         const result = await executeTest(testCase)
         results[testCase.id] = result
+        
+        // Create test result record
+        await db.createTestResult({
+          test_run_id: testRun.id,
+          test_case_id: testCase.id,
+          status: result.status,
+          execution_time: result.execution_time,
+          actual_result: result.actual_result,
+          error_message: result.status === 'failed' ? result.actual_result : undefined
+        })
         
         if (result.status === 'passed') passed++
         else if (result.status === 'failed') failed++
@@ -145,6 +142,17 @@ export const TestExecutor: React.FC<TestExecutorProps> = ({
         failed++
       }
     }
+
+    // Update test run with final results
+    await db.updateTestRun(testRun.id, {
+      status: 'completed',
+      total_tests: testCases.length,
+      passed_tests: passed,
+      failed_tests: failed,
+      skipped_tests: skipped,
+      execution_time: Date.now() - Date.parse(testRun.started_at || ''),
+      completed_at: new Date().toISOString()
+    })
 
     setExecutionResults(results)
     setIsRunning(false)

@@ -2,7 +2,7 @@ import React, { useState } from 'react'
 import { motion } from 'framer-motion'
 import { Button } from '../ui/Button'
 import { geminiTestGenerator, TestCase } from '../../lib/gemini'
-import { supabase } from '../../lib/supabase'
+import { db } from '../../lib/database'
 import { useAuth } from '../../contexts/AuthContext'
 import { 
   Wand2, 
@@ -84,7 +84,7 @@ export const TestCaseGenerator: React.FC<TestCaseGeneratorProps> = ({
         websiteAnalysis
       )
 
-      // Save test cases to Supabase
+      // Save test cases to database
       const testCasesToInsert = testCases.map(tc => ({
         project_id: projectId,
         test_id: tc.id,
@@ -94,16 +94,10 @@ export const TestCaseGenerator: React.FC<TestCaseGeneratorProps> = ({
         steps: tc.steps,
         expected_result: tc.expected_result,
         priority: tc.priority,
-        test_type: tc.test_type,
-        status: 'pending' as const
+        test_type: tc.test_type
       }))
 
-      const { data, error } = await supabase
-        .from('test_cases')
-        .insert(testCasesToInsert)
-        .select()
-
-      if (error) throw error
+      const savedTestCases = await db.createTestCases(testCasesToInsert)
 
       setGeneratedTestCases(testCases)
       onTestCasesGenerated(testCases)
